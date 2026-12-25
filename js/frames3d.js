@@ -67,14 +67,17 @@ export function buildFrame(p, c, tint) {
     for (const s of [1, -1]) { const P = lensOutline(p, 110).map(q => new THREE.Vector2(s * (q[0] + cx), q[1])); if (s > 0) P.reverse(); sh.holes.push(new THREE.Path(P)); }
     let g = new THREE.ExtrudeGeometry(sh, { depth: ACETATE - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 4, curveSegments: 1 });
     const q = g.attributes.position; for (let i = 0; i < q.count; i++) q.setZ(i, q.getZ(i) - ACETATE / 2 + b + bend(q.getX(i)));
-    g = toCreasedNormals(g, .7); add(g, mat, 1);
+    const flat = g.groups[0].count, front = []; for (let i = 0; i < flat; i++) front.push(q.getZ(i) - bend(q.getX(i)) > 0);
+    g = toCreasedNormals(g, .7); // then give the two flat faces the exact curve's normals, so reflections glide across them without facets
+    const N = g.attributes.normal; for (let i = 0; i < flat; i++) { const k = g.attributes.position.getX(i) / R, l = Math.hypot(k, 1), d = front[i] ? 1 : -1; N.setXYZ(i, d * k / l, 0, d / l); }
+    add(g, mat, 1);
     [hx, hy] = F.hinge; zh = bend(hx) - ACETATE / 2 + .6;
     const r0 = 8.2 * Math.min(1.1, .72 + p.rim * .09);
     for (const s of [1, -1]) {
       const st = temple(0, 0, 0, p.temple, u => [3.3 - u * .5, r0 - 3.2 * Math.min(1, u * 1.7) + 2.6 * Math.max(0, (u - .62) / .38)]).map(t => ({ ...t, p: [s * (hx - 1.6 + t.p[0]), hy + t.p[1], zh + t.p[2]] }));
-      add(sweep(st), mat, 1);
+      add(sweep(st), mat, 1).userData.temple = true;
       const pin = new THREE.Mesh(new THREE.CapsuleGeometry(.62, 3, 4, 10), gold); pin.rotation.z = Math.PI / 2; pin.position.set(s * (hx - 3.2), hy, bend(hx - 3) + ACETATE / 2 + .02); pin.scale.z = .5; pin.rotation.y = s * .27; G.add(pin);
-      const hg = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4, 7), gold); hg.position.set(s * (hx - 4), hy, zh - 2.6); G.add(hg);
+      const hg = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4, 7), gold); hg.position.set(s * (hx - 4), hy, zh - 2.6); hg.userData.temple = true; G.add(hg);
     }
   } else {
     const wire = .95;
@@ -86,9 +89,9 @@ export function buildFrame(p, c, tint) {
       const ep = new THREE.CatmullRomCurve3([e, [s * (Math.abs(e[0]) + 2.6), hy, e[2] + .5], [s * (hx - .4), hy, zh + 2], [s * hx, hy, zh - 3]].map(v => new THREE.Vector3(...v)));
       add(new THREE.TubeGeometry(ep, 24, 1.25, 10), mat, 1);
       const full = temple(0, 0, 0, p.temple, u => [1.5, 2.1]).map(t => ({ ...t, p: [s * (hx + t.p[0]), hy + t.p[1], zh - 1 + t.p[2]] }));
-      add(sweep(full.slice(0, 44), 14, 2.4), mat, 1);
+      add(sweep(full.slice(0, 44), 14, 2.4), mat, 1).userData.temple = true;
       const tip = full.slice(38).map((t, i, A) => { const u = i / (A.length - 1), k = Math.min(1, Math.sqrt(u * 9)) * Math.min(1, Math.sqrt((1 - u) * 9)); return { ...t, w: 3.1 * k + .01, h: (3.6 + u * 2.2) * k + .01 }; });
-      add(sweep(tip, 18, 2.6), frameMat({ kind: 'solid', c: '#17120f' }), 1);
+      add(sweep(tip, 18, 2.6), frameMat({ kind: 'solid', c: '#17120f' }), 1).userData.temple = true;
       // nose pads on their arms
       const nb = p.bridge / 2, pad = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshPhysicalMaterial({ color: '#efe9e0', roughness: .15, transparent: true, opacity: .6, clearcoat: 1 }));
       pad.scale.set(1.3, 6.2, 3.3); pad.position.set(s * (nb - 2.2), -p.h * .12, -7.5); pad.rotation.set(.18, s * .5, s * .28); G.add(pad);
@@ -144,14 +147,16 @@ export class Stage {
 
 // catalogue stills: one small off-screen studio renders each frame once, then the browser keeps the picture
 let studio; const stills = new Map(); let queue = Promise.resolve();
-export const VIEWS = { three: [.12, -.62], face: [0, 0], side: [.05, -1.42], back: [.32, 2.55] };
+export const VIEWS = { three: [.12, -.62], face: [0, 0], worn: [0, 0], // worn: front only, arms hidden
+  side: [.05, -1.42], back: [.32, 2.55] };
 export function still(p, c, tint, view = 'three') {
   const k = p.id + c.id + view; if (stills.has(k)) return stills.get(k);
   const job = queue.then(async () => {
     await new Promise(r => (self.requestIdleCallback || setTimeout)(r, { timeout: 400 }));
     studio ??= new Stage(document.createElement('canvas'), { fov: 20, dpr: 1 }); studio.size(880, 560);
     await studio.set(p, c, tint); const [x, y] = VIEWS[view];
-    studio.root.rotation.set(x, y, 0); studio.model.position.z = view === 'face' ? 0 : 66; studio.cam.position.set(0, 0, view === 'face' ? 470 : view === 'three' ? 640 : 680);
+    studio.root.rotation.set(x, y, 0); studio.model.position.z = /face|worn/.test(view) ? 0 : 66; studio.cam.position.set(0, 0, /face|worn/.test(view) ? 470 : view === 'three' ? 640 : 680);
+    studio.model.traverse(o => { if (o.userData.temple) o.visible = view !== 'worn'; });
     studio.render();
     return new Promise(r => studio.canvas.toBlob(b => r(URL.createObjectURL(b)), 'image/webp', .9));
   });

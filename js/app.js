@@ -38,7 +38,6 @@ const links = () => [['solaires', 'sun'], ['optiques', 'optical'], ['essai', 'tr
 
 /* ---------- home ---------- */
 let labTint = 'bordeaux';
-const LAB = { fume: 'cristal', bordeaux: 'noir', ambre: 'ecaille', vert: 'miel', petrole: 'noir', clair: 'noir' };
 const finish = n => PRODUCTS.flatMap(p => p.v).find(c => c.id.startsWith(n));
 const lensPath = (() => { const P = lensOutline({ shape: 'panto', w: 44, h: 36 }); return 'M' + P.map(q => q[0].toFixed(1) + ' ' + (-q[1]).toFixed(1)).join('L') + 'Z'; })();
 const darkText = k => k === 'clair';
@@ -59,32 +58,54 @@ function shop(s) {
   const h = tunis().h, on = h >= s.open && h < s.close;
   return `<div class="shop"><h3>${tr(s.city)}</h3><p>${tr(s.addr)}</p><p class="st ${on ? '' : 'off'}">${on ? `${t('openNow')} ${hm(s.close)}` : `${t('closedNow')} ${hm(s.open)}`}</p><p>${t('hours')}, <span dir="ltr">${hm(s.open)} – ${hm(s.close)}</span></p><a class="tel" href="tel:+216${s.tel}">${tel(s.tel)}</a><div class="ln"><a class="lnk" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.q)}">${t('map')}</a><a class="lnk" target="_blank" rel="noopener" href="${wa(s.tel, 'Bonjour First Optic')}">${t('wa')}</a></div></div>`;
 }
-const opts = (name, list) => `<div class="opts ${list.length > 8 ? 'sc' : ''}">${list.map(([v, l]) => `<label class="opt"><input type="radio" name="${name}" value="${v}" ${form[name] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+/* booking: one question per screen, then a month calendar with that store's free hours */
+const LOC = ['fr-FR', 'ar-TN', 'en-GB'], WHY = ['s_vue', 's_mont', 's_aj', 's_len'], AHEAD = 60;
+const dfmt = (d, o) => new Intl.DateTimeFormat(LOC[L], { timeZone: 'UTC', ...o }).format(new Date(d + 'T12:00:00Z')), iso = d => d.toISOString().slice(0, 10), addDays = (d, n) => iso(new Date(+new Date(d + 'T12:00:00Z') + n * 864e5));
+let step = 0, month = '';
+function slots(s, day) { const now = tunis(), r = []; for (let h = s.open; h <= s.close - .5; h += .5) if (day !== now.d || h > now.h + .5) r.push(hm(h)); return r; }
+const chev = b => `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${b ? 'm12.5 4-6 6 6 6' : 'm7.5 4 6 6-6 6'}"/></svg>`;
 function booking() {
-  const now = tunis(), s = STORES.find(x => x.id === form.store) || STORES[0], base = new Date(now.d + 'T12:00:00Z'), loc = ['fr-FR', 'ar-TN', 'en-GB'][L];
-  const days = [...Array(14)].map((_, i) => { const d = new Date(+base + i * 864e5); return [d.toISOString().slice(0, 10), new Intl.DateTimeFormat(loc, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(d)]; });
-  if (now.h > s.close - 1) days.shift();
-  form.store = s.id; form.why ??= 's_vue'; if (!days.some(d => d[0] === form.day)) form.day = days[0][0];
-  const hrs = []; for (let h = s.open; h <= s.close - .5; h += .5) if (form.day !== now.d || h > now.h + .5) hrs.push([hm(h), hm(h)]);
-  if (!hrs.some(h => h[0] === form.hour)) form.hour = hrs[0]?.[0];
-  return `<div class="book" id="s-rendez-vous"><div><h2 class="big">${t('bookT')}</h2><p>${t('bookP')}</p></div><form id="bookf"><fieldset><legend>${t('where')}</legend>${opts('store', STORES.map(x => [x.id, tr(x.city)]))}</fieldset><fieldset><legend>${t('why')}</legend>${opts('why', ['s_vue', 's_mont', 's_aj', 's_len'].map(k => [k, t(k)]))}</fieldset><fieldset><legend>${t('day')}</legend>${opts('day', days)}</fieldset><fieldset><legend>${t('hour')}</legend>${opts('hour', hrs)}</fieldset><div><label class="lab" for="bname">${t('name')}</label><input class="txt" id="bname" name="who" autocomplete="name" maxlength="60" value="${esc(form.who || '')}"></div><div><a class="btn" id="bsend" target="_blank" rel="noopener">${t('send')}</a><p id="bmsg" role="status" style="margin-top:10px"></p></div></form></div>`;
+  const now = tunis(), s = STORES.find(x => x.id === form.store), last = addDays(now.d, AHEAD);
+  if (!WHY.includes(form.why)) form.why = ''; if (!s) form.store = ''; if (!s || !(form.day >= now.d && form.day <= last) || !slots(s, form.day).length) form.day = form.hour = ''; else if (!slots(s, form.day).includes(form.hour)) form.hour = '';
+  step = Math.min(step, !form.why ? 0 : !s ? 1 : !form.hour ? 2 : 3);
+  const sum = [[0, 'why', form.why && t(form.why)], [1, 'where', s && `${tr(s.city)}<small>${tr(s.addr)}</small>`], [2, 'when', form.hour && `${dfmt(form.day, { weekday: 'long', day: 'numeric', month: 'long' })}<small dir="ltr">${form.hour}</small>`]].filter(x => x[2] && x[0] !== step);
+  const row = (k, v, b, sm, on) => `<button class="bq" data-do="bset" data-k="${k}" data-v="${v}" aria-pressed="${on}"><span><b>${b}</b><small>${sm}</small></span>${chev(L === 1)}</button>`;
+  const body = [
+    () => WHY.map(k => row('why', k, t(k), t(k + '_d'), form.why === k)).join(''),
+    () => STORES.map(x => row('store', x.id, tr(x.city), `${tr(x.addr)}<br><span dir="ltr">${hm(x.open)} – ${hm(x.close)}</span>`, form.store === x.id)).join(''),
+    () => calendar(s, now, last),
+    () => `<form id="bookf"><label class="lab" for="bname">${t('name')}</label><input class="fld" id="bname" autocomplete="name" maxlength="60" value="${esc(form.who || '')}"><label class="lab" for="bnote">${t('note')}</label><textarea class="fld" id="bnote" rows="3" maxlength="300" placeholder="${t('noteP')}">${esc(form.note || '')}</textarea><a class="btn" id="bsend" target="_blank" rel="noopener">${t('send')}</a><p id="bmsg" role="status">${t('sendP')}</p></form>`,
+  ][step]();
+  return `<section class="book" id="s-rendez-vous"><div class="bk"><aside><h2>${t('bookT')}</h2><p>${t('bookP')}</p>${sum.length ? `<dl>${sum.map(([i, k, v]) => `<div><dt>${t(k)}</dt><dd>${v}</dd><button data-do="bstep" data-v="${i}" aria-label="${t('edit')} : ${t(k)}">${t('edit')}</button></div>`).join('')}</dl>` : ''}</aside><div class="pane s${step}"><div class="ph">${step ? `<button class="back" data-do="bstep" data-v="${step - 1}" aria-label="${t('back')}">${chev(L !== 1)}</button>` : ''}<h3 tabindex="-1">${t('q' + step)}</h3><span aria-label="${t('step')} ${step + 1}/4" class="pg">${[0, 1, 2, 3].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</span></div>${body}</div></div></section>`;
 }
+function calendar(s, now, last) {
+  if (!month) month = (form.day || (slots(s, now.d).length ? now.d : addDays(now.d, 1))).slice(0, 7);
+  const first = month + '-01', lead = (new Date(first + 'T12:00:00Z').getUTCDay() + 6) % 7, n = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
+  const wd = [...Array(7)].map((_, i) => `<span aria-hidden="true">${dfmt(addDays('2024-01-01', i), { weekday: L === 1 ? 'narrow' : 'short' }).replace('.', '')}</span>`).join('');
+  const cells = [...Array(n)].map((_, i) => { const d = addDays(first, i), ok = d >= now.d && d <= last && slots(s, d).length; return `<button ${i ? '' : `style="grid-column-start:${lead + 1}"`} data-do="bday" data-v="${d}" ${ok ? '' : 'disabled'} class="${d === now.d ? 'now' : ''}" aria-pressed="${d === form.day}" aria-label="${dfmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}">${i + 1}</button>`; }).join('');
+  const hs = form.day ? slots(s, form.day) : [], part = [['am', h => h < '12:00'], ['pm', h => h >= '12:00' && h < '17:00'], ['ev', h => h >= '17:00']];
+  return `<div class="cal ${form.day ? 'open' : ''}"><div><div class="mo"><b aria-live="polite">${dfmt(first, { month: 'long', year: 'numeric' })}</b><button data-do="bmonth" data-v="-1" ${month <= now.d.slice(0, 7) ? 'disabled' : ''} aria-label="${t('mprev')}">${chev(L !== 1)}</button><button data-do="bmonth" data-v="1" ${month >= last.slice(0, 7) ? 'disabled' : ''} aria-label="${t('mnext')}">${chev(L === 1)}</button></div><div class="days">${wd}${cells}</div><p class="tz">${t('tz')}</p></div>
+  <div class="hrs" ${form.day ? '' : 'hidden'}>${form.day ? `<b>${dfmt(form.day, { weekday: 'long', day: 'numeric', month: 'long' })}</b>${part.map(([k, f]) => { const g = hs.filter(f); return g.length ? `<small>${t(k)}</small><div>${g.map(h => `<button data-do="bset" data-k="hour" data-v="${h}" aria-pressed="${h === form.hour}" dir="ltr">${h}</button>`).join('')}</div>` : ''; }).join('')}` : ''}</div></div>`;
+}
+function rebook(focus) { mem.set('book', form); const o = $('.book'); if (!o) return; o.outerHTML = booking(); bookLink(); const n = $('.book'); if (focus) (typeof focus === 'string' ? $(focus) : $('.ph h3'))?.focus({ preventScroll: true }); const top = $('.bk', n).getBoundingClientRect().top; if (focus === true && innerWidth <= 860) $('.pane').scrollIntoView({ block: 'start', behavior: 'instant' }); else if (focus === true && top < 0) n.scrollIntoView({ behavior: 'instant' }); }
 function bookLink() {
   const a = $('#bsend'); if (!a) return; const s = STORES.find(x => x.id === form.store), ok = (form.who || '').trim().length > 1;
-  a.setAttribute('aria-disabled', !ok); if (!ok) { a.removeAttribute('href'); a.tabIndex = 0; a.role = 'link'; return; } $('#bmsg').textContent = '';
-  const day = new Intl.DateTimeFormat(['fr-FR', 'ar-TN', 'en-GB'][L], { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(form.day + 'T12:00:00Z'));
-  a.href = wa(s.tel, [t('m_book'), `${t('where')} : ${tr(s.city)}`, `${t('why')} : ${t(form.why)}`, `${t('day')} : ${day}, ${form.hour}`, `${t('name')} : ${form.who.trim()}`].join('\n'));
+  a.setAttribute('aria-disabled', !ok); if (!ok) { a.removeAttribute('href'); a.tabIndex = 0; a.role = 'link'; return; }
+  a.href = wa(s.tel, [t('m_book'), `${t('why')} : ${t(form.why)}`, `${t('where')} : ${tr(s.city)}`, `${t('when')} : ${dfmt(form.day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${form.hour}`, `${t('name')} : ${form.who.trim()}`, ...(form.note?.trim() ? [`${t('note')} : ${form.note.trim()}`] : [])].join('\n'));
 }
 
 /* the logo's eyes try on frames and watch the pointer */
 let wearI = 0; const WEAR = ['sahel', 'bizerte', 'nabeul', 'monastir', 'carthage', 'dougga'];
 function wear() {
   const b = $('button.wear'); if (!b) return; const p = byId(WEAR[wearI % WEAR.length]), c = vi(p), x = lensCx(p), r = p.h * .4;
-  const eye = s => `<circle cx="${s * x}" cy="0" r="${r}" fill="#fff"/><g class="pu" data-r="${r * .32}"><circle cx="${s * x}" cy="0" r="${r * .56}" fill="#151412"/><circle cx="${s * x - r * .22}" cy="${-r * .22}" r="${r * .17}" fill="#fff"/></g>`;
+  const eye = s => `<circle cx="${s * x}" cy="0" r="${r}" fill="#fff"/><g class="pu" data-r="${r * .3}"><circle cx="${s * x}" cy="0" r="${r * .56}" fill="#151412"/><circle cx="${s * x - r * .22}" cy="${-r * .22}" r="${r * .17}" fill="#fff"/></g>`;
   b.innerHTML = `<svg viewBox="-84 -40 168 80">${eye(-1)}${eye(1)}<g id="wf">${frameSVG(p, c, tint(c)).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></svg>`; $('#weara').href = '#essai-' + p.id;
-  if (!slow) three().then(m => m.still(p, c, tint(c), 'face')).then(u => { const g = $('#wf'); if (g && WEAR[wearI % WEAR.length] === p.id) g.innerHTML = `<image href="${u}" x="-130.2" y="-82.9" width="260.4" height="165.7"/>`; }).catch(() => { });
+  if (!slow) three().then(m => m.still(p, c, tint(c), 'worn')).then(u => { const g = $('#wf'); if (g && WEAR[wearI % WEAR.length] === p.id) g.innerHTML = `<image href="${u}" x="-130.2" y="-82.9" width="260.4" height="165.7"/>`; }).catch(() => { });
 }
-addEventListener('pointermove', e => { for (const n of $$('.pu')) { const r = n.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue; const x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2, l = Math.hypot(x, y) || 1, k = Math.min(1, l / 160) * (+n.dataset.r || 4.5); n.style.transform = `translate(${x / l * k}px,${y / l * k}px)`; } if (hero) { hero.mx = e.clientX / innerWidth - .5; hero.my = e.clientY / innerHeight - .5; hero.wake(); } }, { passive: true });
+addEventListener('pointermove', e => {
+  for (const g of $$('.logo svg, .wear svg')) { const r = g.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > innerHeight) continue; const x = e.clientX - r.x - r.width / 2, y = e.clientY - r.y - r.height / 2, l = Math.hypot(x, y) || 1, k = Math.min(1, l / (r.width * .6 + 60)); for (const n of $$('.pu', g)) { const m = (+n.dataset.r || 4) * k; n.style.transform = `translate(${x / l * m}px,${y / l * m}px)`; } }
+  if (hero) { hero.mx = e.clientX / innerWidth - .5; hero.my = e.clientY / innerHeight - .5; hero.wake(); }
+}, { passive: true });
 
 /* opening sequence: scroll carries the camera through the right-hand lens */
 const lerp = (a, b, k) => a + (b - a) * k, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = x => x * x * (3 - 2 * x);
@@ -93,15 +114,16 @@ class Hero {
   async gl() {
     if (slow) return; try { const m = await three(); if (this.dead) return; this.st = new m.Stage($('#hero')); this.cx = lensCx(byId('medina')); await this.model(); this.born = performance.now(); this.flat.style.visibility = 'hidden'; this.wake(); } catch (e) { console.info('hero stays flat', e); this.st = null; }
   }
-  model() { return this.st?.set(byId('medina'), finish(this.late ? LAB[labTint] : 'noir'), TINTS[this.late ? labTint : 'bordeaux']); }
+  model() { return this.st?.set(byId('medina'), finish('noir'), TINTS[this.late ? labTint : 'bordeaux']); }
   tint(k) {
-    labTint = k; const v = TINTS[k]; this.root.style.setProperty('--tint', v.field); $('#labp').innerHTML = `<b>${tr(v.name)}.</b> ${t('t_' + k)}`; $$('.tints button', this.root).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === k)); $('#labl').dataset.lens = k; this.C.classList.toggle('dark', darkText(k)); const m = byId('medina'); if (!this.st && this.late) this.flat.innerHTML = frameSVG(m, finish(LAB[k]), v); this.model()?.then(() => this.wake()); this.wake(); head();
+    labTint = k; const v = TINTS[k]; $('#labp').innerHTML = `<b>${tr(v.name)}.</b> ${t('t_' + k)}`; $$('.tints button', this.root).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === k)); $('#labl').dataset.lens = k; const m = byId('medina'); if (!this.st && this.late) this.flat.innerHTML = frameSVG(m, finish('noir'), v); this.model()?.then(() => this.wake()); this.wake(); head();
   }
   wake() { if (!this.raf && !this.dead) this.raf = requestAnimationFrame(this.frame); }
   frame = now => {
     this.raf = 0; if (!this.on || this.dead) return; const r = this.root.getBoundingClientRect(); let p = cl(-r.top / (r.height - innerHeight)); if (calm.matches) p = p < .5 ? 0 : 1; this.p = p;
-    const late = p > .43; if (late !== this.late) { this.late = late; this.flat.classList.toggle('late', late); if (!this.st) { const m = byId('medina'); this.flat.innerHTML = frameSVG(m, finish(late ? LAB[labTint] : 'noir'), TINTS[late ? labTint : 'bordeaux']); } this.model()?.then(() => this.wake()); head(); }
-    const a = cl(p / .42), e = a ** 2.2, f = cl((p - .33) / .09), c = cl((p - .5) / .14);
+    const late = p > .5; if (late !== this.late) { this.late = late; this.flat.classList.toggle('late', late); if (!this.st) { const m = byId('medina'); this.flat.innerHTML = frameSVG(m, finish('noir'), TINTS[late ? labTint : 'bordeaux']); } this.model()?.then(() => this.wake()); head(); }
+    const a = cl(p / .5), e = a ** 2.2, f = Math.min(cl((p - .39) / .08), 1 - sm(cl((p - .52) / .14))), c = sm(cl((p - .58) / .12));
+    if (this.st) this.st.canvas.style.opacity = late ? sm(cl((p - .54) / .14)) : cl((.5 - p) / .04);
     this.field.style.opacity = f; this.A.style.opacity = cl(1 - a * 4); this.A.style.visibility = a > .25 ? 'hidden' : ''; this.C.style.opacity = c; this.C.style.visibility = c > .02 ? 'visible' : 'hidden';
     this.h1.style.transform = `scale(${1 + e * 2.4})`; this.h1.style.opacity = cl(1.7 - a * 2.2); this.h1.style.visibility = late ? 'hidden' : '';
     this.x += (this.mx - this.x) * .09; this.y += (this.my - this.y) * .09; let more = Math.abs(this.mx - this.x) + Math.abs(this.my - this.y) > .002;
@@ -112,8 +134,9 @@ class Hero {
         s.root.position.set(ox, oy, 0); s.root.rotation.set(lerp(.16, 0, e) + this.y * .3 * (1 - a) + (1 - k) * .5, lerp(-.42 * dir, 0, sm(a)) + this.x * .6 * (1 - a) - (1 - k) * 1.5, lerp(-.05, 0, a));
         s.cam.position.set(lerp(0, ox + this.cx, sm(a)), lerp(0, oy, sm(a)), lerp(d, 9, 1 - (1 - e) ** 1.6));
       } else {
-        const q = sm(cl((p - .44) / .2)), D = Math.max((wide ? 640 : 330) / asp, 260); s.root.position.set(wide ? H(D) * asp * .2 * dir : 0, H(D) * (wide ? .01 : .2), lerp(-500, 0, q));
-        s.root.rotation.set(.12 + this.y * .4, lerp(-2.6, -.48, q) * dir + this.x * .8 + (p - .64) * 1.1 * dir, 0); s.cam.position.set(0, 0, D);
+        // no second approach: it stays at one distance and only turns a little
+        const D = Math.max((wide ? 640 : 330) / asp, 260); s.root.position.set(wide ? H(D) * asp * .2 * dir : 0, H(D) * (wide ? .01 : .2), 0);
+        s.root.rotation.set(.1 + this.y * .3, (-.5 + (p - .5) * .5) * dir + this.x * .6, 0); s.cam.position.set(0, 0, D);
       }
       s.render();
     } else this.flat.style.opacity = late ? c : cl(1 - a * 2);
@@ -164,7 +187,7 @@ function dims(p) {
 const orderMsg = L0 => [t('m_order'), ...L0.map(({ id, v }) => { const p = byId(id), c = p.v[v]; return `${p.name}, ${tr(c.name)}, ${t('lens').toLowerCase()} ${tr(tint(c).name).toLowerCase()}, ${money(p.price)}`; }), ...(L0.length > 1 ? [`${t('total')} : ${money(L0.reduce((s, b) => s + byId(b.id).price, 0))}`] : [])].join('\n');
 function product(p) {
   const i = pick[p.id] || 0, c = p.v[i], tn = tint(c), also = PRODUCTS.filter(q => q !== p && q.type === p.type).sort((a, b) => (b.shape === p.shape) - (a.shape === p.shape) || b.pop - a.pop).slice(0, 3);
-  return `<article class="prod"><div class="view ${darkText(c.tint) ? 'dark' : ''}" style="--tint:${tn.field}"><div class="flat">${frameSVG(p, c, tn, p.name)}</div><canvas id="v3" aria-label="${p.name}, 3D"></canvas><p class="ld" role="status">${t('load3d')}<i></i></p><p class="hint">${t('drag')}</p><div class="ctl"><div>${['three', 'face', 'side', 'back', 'hinge'].map((v, k) => `<button data-do="cam" data-v="${v}" aria-pressed="${!k}">${t('v_' + v)}</button>`).join('')}</div><div class="z"><button data-do="zoom" data-v="1.25" aria-label="${t('zout')}">−</button><button data-do="zoom" data-v=".8" aria-label="${t('zin')}">+</button></div></div></div>
+  return `<article class="prod"><div class="view"><div class="flat">${frameSVG(p, c, tn, p.name)}</div><canvas id="v3" aria-label="${p.name}, 3D"></canvas><p class="ld" role="status">${t('load3d')}<i></i></p><p class="hint">${t('drag')}</p><div class="ctl"><div>${['three', 'face', 'side', 'back', 'hinge'].map((v, k) => `<button data-do="cam" data-v="${v}" aria-pressed="${!k}">${t('v_' + v)}</button>`).join('')}</div><div class="z"><button data-do="zoom" data-v="1.25" aria-label="${t('zout')}">−</button><button data-do="zoom" data-v=".8" aria-label="${t('zin')}">+</button></div></div></div>
   <div class="info"><div><h1>${p.name}</h1><p style="margin-top:12px">${label(p)}, ${t(p.gender).toLowerCase()}</p></div><p class="pr">${money(p.price)}<small>${t(p.stock === 'in' ? 'st_in' : 'st_order')}</small></p><p>${tr(p.d)}</p><div><p class="lab" id="cname">${tr(c.name)}, ${t('lens').toLowerCase()} ${tr(tn.name).toLowerCase()}</p>${swatches(p, i)}</div>
   <div class="go"><a class="btn" href="#essai-${p.id}">${t('trylive')}</a><button class="btn ghost" data-do="add" data-p="${p.id}">${t(inBag(p) ? 'added' : 'add')}</button><a class="lnk" id="owa" style="justify-self:center" target="_blank" rel="noopener" href="${wa(ORDER_TEL, orderMsg([{ id: p.id, v: i }]))}">${t('orderWa')}</a></div>${dims(p)}<p class="note" style="padding:0">${t('sample')}</p></div></article>
   <section class="also"><div class="head"><h2 class="big" style="max-width:none">${t('also')}</h2></div><div class="grid">${also.map(q => tile(q)).join('')}</div></section>`;
@@ -244,7 +267,7 @@ function go() { const f = () => { if (lastPic) lastPic.style.viewTransitionName 
 addEventListener('hashchange', go);
 
 /* header follows: hides going down, turns white over colour */
-let ly = 0; function head() { const y = scrollY, n = $('#top'), deep = $('.jour') && hero?.p > .37 && y < $('.jour').offsetHeight - 60; n.classList.toggle('light', !!((deep && !(hero.p > .43 && darkText(labTint))) )); n.classList.toggle('on', !$('.jour') ? true : y > ($('.jour')?.offsetHeight || 80) - 60); if (Math.abs(y - ly) > 6) { n.classList.toggle('away', y > ly && y > 240); ly = y; } }
+let ly = 0; function head() { const y = scrollY, n = $('#top'), deep = $('.jour') && hero?.p > .42 && hero.p < .58; n.classList.toggle('light', !!deep); n.classList.toggle('on', !$('.jour') ? true : y > ($('.jour')?.offsetHeight || 80) - 60); if (Math.abs(y - ly) > 6) { n.classList.toggle('away', y > ly && y > 240); ly = y; } }
 addEventListener('scroll', () => { hero?.wake(); head(); }, { passive: true }); addEventListener('resize', () => hero?.wake());
 
 /* ---------- actions ---------- */
@@ -252,12 +275,15 @@ const act = {
   lang(b) { L = +b.dataset.v; mem.set('lang', LANGS[L]); $('#drawer').close(); const y = scrollY; paint.force = 1; paint(); paint.force = 0; scrollTo({ top: y, behavior: 'instant' }); },
   bag: () => drawer('bag'), menu: () => drawer('menu'), shut: () => $('#drawer').close(), drop(b) { bag.splice(+b.dataset.v, 1); saveBag(); drawer('bag'); },
   add(b) { const p = byId(b.dataset.p); if (!inBag(p)) bag.push({ id: p.id, v: pick[p.id] || 0 }); saveBag(); b.textContent = t('added'); drawer('bag'); },
+  bset(b) { form[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'store') month = ''; step++; rebook(true); },
+  bstep(b) { step = +b.dataset.v; rebook(true); }, bday(b) { form.day = b.dataset.v; form.hour = ''; rebook(`[data-do=bday][data-v="${b.dataset.v}"]`); if (innerWidth <= 860) $('.hrs').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); },
+  bmonth(b) { const [y, m] = month.split('-').map(Number), d = new Date(Date.UTC(y, m - 1 + +b.dataset.v, 1, 12)); month = iso(d).slice(0, 7); rebook(`[data-do=bmonth][data-v="${b.dataset.v}"]:not([disabled])`); },
   tint: b => hero?.tint(b.dataset.v), wear() { wearI++; wear(); },
   rail(b) { const r = $('.rail'); r.scrollBy({ left: b.dataset.v * r.clientWidth * .6 * (L === 1 ? -1 : 1), behavior: calm.matches ? 'auto' : 'smooth' }); },
   reset() { Object.assign(filt, { q: '', gender: '', shape: '', mat: '', lens: '', type: '' }); if (location.hash === '#collection') paint(); else location.hash = '#collection'; },
   color(b) {
     const p = byId(b.dataset.p), i = pick[p.id] = +b.dataset.v, c = p.v[i], tn = tint(c); if ($('.ar')) { dock(p); $('.ask .flat').innerHTML = mini(p); return tryon?.setFrame(p, c, tn); }
-    $$('.info .sw button').forEach((x, k) => x.setAttribute('aria-pressed', k === i)); $('#cname').textContent = `${tr(c.name)}, ${t('lens').toLowerCase()} ${tr(tn.name).toLowerCase()}`; const w = $('.view'); w.style.setProperty('--tint', tn.field); w.classList.toggle('dark', darkText(c.tint)); $('.view .flat').innerHTML = frameSVG(p, c, tn, p.name); $('[data-do=add]').textContent = t(inBag(p) ? 'added' : 'add'); $('#owa').href = wa(ORDER_TEL, orderMsg([{ id: p.id, v: i }])); viewer?.color(); head();
+    $$('.info .sw button').forEach((x, k) => x.setAttribute('aria-pressed', k === i)); $('#cname').textContent = `${tr(c.name)}, ${t('lens').toLowerCase()} ${tr(tn.name).toLowerCase()}`; $('.view .flat').innerHTML = frameSVG(p, c, tn, p.name); $('[data-do=add]').textContent = t(inBag(p) ? 'added' : 'add'); $('#owa').href = wa(ORDER_TEL, orderMsg([{ id: p.id, v: i }])); viewer?.color(); head();
   },
   cam: b => viewer?.st?.model && viewer.cam(b.dataset.v), zoom: b => viewer?.st && viewer.zoom(+b.dataset.v),
   arcam: () => arStart(), arphoto: () => $('#arfile').click(), arclose() { location.hash = from; },
@@ -266,14 +292,13 @@ const act = {
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]'); if (b) return act[b.dataset.do](b); const a = e.target.closest('a'); if (!a) return;
-  if (a.id === 'labl') filt.lens = a.dataset.lens; if (a.dataset.i) pick[a.hash.slice(3)] = +a.dataset.i; if (a.id === 'bsend' && !a.href) { $('#bmsg').textContent = t('needName'); $('#bname').focus(); } if (/^#m-/.test(a.hash)) lastPic = $('.pic', a);
+  if (a.id === 'labl') filt.lens = a.dataset.lens; if (a.dataset.i) pick[a.hash.slice(3)] = +a.dataset.i; if (a.id === 'bsend') { $('#bmsg').textContent = t(a.href ? 'sent' : 'needName'); if (!a.href) $('#bname').focus(); } if (/^#m-/.test(a.hash)) lastPic = $('.pic', a);
   if (a.hash && a.hash === location.hash && a.getAttribute('href')[0] === '#') paint();
 });
 document.addEventListener('keydown', e => { if (e.target.matches?.('.rail') && /Arrow(Left|Right)/.test(e.key)) { e.preventDefault(); act.rail({ dataset: { v: (e.key === 'ArrowRight') !== (L === 1) ? 1 : -1 } }); } if (e.key === 'Escape' && $('.ar')) act.arclose(); });
 document.addEventListener('change', e => {
   const x = e.target; if (x.id === 'arfile' && x.files[0]) { arStart(x.files[0]); x.value = ''; } if (x.dataset.f) { filt[x.dataset.f] = x.value; x.parentElement.classList.toggle('set1', !!x.value && x.dataset.f !== 'sort'); if (x.dataset.f === 'type') $('.cat h1').textContent = x.value ? t(x.value) : t('colT'); fillGrid(); }
-  if (x.form?.id === 'bookf') { form[x.name] = x.value; mem.set('book', form); if (x.type === 'radio') { const sc = $$('.opts.sc').map(n => n.scrollLeft), n = x.name, v = x.value; $('.book').outerHTML = booking(); $$('.opts.sc').forEach((o, i) => o.scrollLeft = sc[i] || 0); $(`#bookf input[name=${n}][value="${v}"]`)?.focus({ preventScroll: true }); } bookLink(); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') { filt.q = e.target.value; fillGrid(); } if (e.target.id === 'bname') { form.who = e.target.value; mem.set('book', form); bookLink(); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') { filt.q = e.target.value; fillGrid(); } if (e.target.form?.id === 'bookf') { form[e.target.id === 'bname' ? 'who' : 'note'] = e.target.value; mem.set('book', form); bookLink(); } });
 document.addEventListener('submit', e => { e.preventDefault(); $('#bsend')?.click(); });
 paint();
